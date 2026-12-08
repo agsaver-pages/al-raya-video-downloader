@@ -32,6 +32,7 @@ PRESET_HEIGHT = {"1080p": 1080, "720p": 720, "480p": 480, "360p": 360, "240p": 2
 # target video bitrate (bits/s) when we have to shrink a single-file source ourselves
 SHRINK_VBR = {1080: 2500000, 720: 1400000, 480: 700000, 360: 450000, 240: 250000, 144: 120000}
 SHRINK_ABR = 64000
+ENABLE_SHRINK = False  # free Render CPU too slow
 
 TIME_RE = re.compile(r"^\s*(\d{1,3}:)?\d{1,2}(:\d{1,2})?(\.\d+)?\s*$")
 
@@ -197,7 +198,7 @@ def compute_options(ydl, meta):
         for sig, pr, h, size in groups:
             label = ("%dp" % h) if h else pr["label"]
             options.append({"id": pr["id"], "label": label, "size": size})
-    if len(groups) == 1 and groups[0][2] and duration:
+    if ENABLE_SHRINK and len(groups) == 1 and groups[0][2] and duration:
         H, osize = groups[0][2], groups[0][3]
         for pid, ph in PRESET_HEIGHT.items():
             if ph < H * 0.95 and ph <= 720:
