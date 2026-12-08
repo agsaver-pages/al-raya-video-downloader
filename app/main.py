@@ -73,15 +73,38 @@ def is_format_problem(e):
     return "format is not available" in t or "no video formats" in t
 
 
-def run_with_clients(base_opts, work):
-    """Run work(ydl) trying several YouTube player clients if formats are missing.
-    Returns (result, None) or raises the last error with a short diagnostic."""
-    last = None
-    notes = []
-    for i, clients in enumerate(CLIENT_SETS):
-        opts = dict(base_opts)
+def diagnose(base_opts):
+    """One short line per client: how many real formats, and the first warning. No secrets."""
+    out = []
+    for clients in CLIENT_SETS:
+        opts = {k: v for k, v in base_opts.items() if k != "_url"}
         lg = MsgLogger()
         opts["logger"] = lg
+        opts["ignore_no_formats_error"] = True
+        opts["skip_download"] = True
+        opts.pop("format", None)
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        name = ",".join(clients) if clients else "default"
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                meta = ydl.extract_info(base_opts["_url"], download=False)
+            fm = (meta or {}).get("formats") or []
+            real = [f for f in fm if f.get("ext") != "mhtml" and f.get("protocol") != "mhtml"]
+            res = "%d formats, %d playable" % (len(fm), len(real))
+        except Exception as e:
+            res = "err " + re.sub(r"\s+", " ", str(e))[:60]
+        ws = [m for m in lg.msgs if "Deprecated" not in m]
+        warn = re.sub(r"\s+", " ", (ws[0] if ws else ""))[:110]
+        out.append("%s=%s%s" % (name, res, (" /" + warn) if warn else ""))
+    return " ; ".join(out)
+
+
+def run_with_clients(base_opts, work, url="", cookie_note=""):
+    last = None
+    for clients in CLIENT_SETS:
+        opts = {k: v for k, v in base_opts.items() if k != "_url"}
+        opts["logger"] = MsgLogger()
         opts.pop("quiet", None)
         opts.pop("no_warnings", None)
         if clients:
@@ -91,12 +114,27 @@ def run_with_clients(base_opts, work):
                 return work(ydl)
         except Exception as e:
             last = e
-            w = " | ".join(m for m in lg.msgs if "WARNING" in m or "ERROR" in m)[:200]
-            notes.append("%s: %s" % (",".join(clients) if clients else "default", re.sub(r"\s+", " ", w)[:120]))
             if not is_format_problem(e):
                 raise
-    detail = re.sub(r"\s+", " ", str(last))[:160]
-    raise RuntimeError(detail + " [tried: " + " ; ".join(notes)[:420] + "]")
+    dbg = dict(base_opts)
+    dbg["_url"] = url
+    try:
+        d = diagnose(dbg)
+    except Exception as e2:
+        d = "diag failed"
+    raise RuntimeError("YouTube gave no downloadable formats. " + cookie_note + " Clients: " + d)
+
+
+def cookie_summary(text):
+    names = set()
+    n = 0
+    for ln in (text or "").splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 7:
+            n += 1
+            names.add(parts[5])
+    keys = [k for k in ("SID", "SAPISID", "__Secure-3PSID", "LOGIN_INFO", "VISITOR_INFO1_LIVE") if k in names]
+    return "cookies: %d, has %s." % (n, ",".join(keys) or "no login keys")
 
 
 class InfoRequest(BaseModel):
@@ -166,9 +204,9 @@ def info(req: InfoRequest):
     if ckpath:
         opts["cookiefile"] = ckpath
     try:
-        meta = run_with_clients(opts, lambda ydl: ydl.extract_info(url, download=False))
+        meta = run_with_clients(opts, lambda ydl: ydl.extract_info(url, download=False), url, cookie_summary(req.cookies))
     except Exception as e:
-        detail = re.sub(r"\s+", " ", str(e))[:700]
+        detail = re.sub(r"\s+", " ", str(e))[:900]
         raise HTTPException(400, "Could not read this link. " + detail)
     finally:
         drop_file(ckpath)
@@ -236,10 +274,10 @@ def do_download(url, quality, start, end, cookies):
     if ckpath:
         opts["cookiefile"] = ckpath
     try:
-        run_with_clients(opts, lambda ydl: ydl.download([url]))
+        run_with_clients(opts, lambda ydl: ydl.download([url]), url, cookie_summary(cookies))
     except Exception as e:
         shutil.rmtree(workdir, ignore_errors=True)
-        detail = re.sub(r"\s+", " ", str(e))[:700]
+        detail = re.sub(r"\s+", " ", str(e))[:900]
         raise HTTPException(400, "Download failed. " + detail)
     finally:
         drop_file(ckpath)
