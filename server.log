@@ -1,7 +1,10 @@
-INFO:     Started server process [722743]
+INFO:     Started server process [722939]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8099 (Press CTRL+C to quit)
-Deprecated Feature: Support for Python version 3.10 has been deprecated. Please update to Python 3.11 or above
-[download]   0.1% of  770.01KiB at  Unknown B/s ETA Unknown[download]   0.4% of  770.01KiB at  Unknown B/s ETA Unknown[download]   0.9% of  770.01KiB at  Unknown B/s ETA Unknown[download]   1.9% of  770.01KiB at   12.82MiB/s ETA 00:00  [download]   4.0% of  770.01KiB at   12.95MiB/s ETA 00:00[download]   8.2% of  770.01KiB at    9.29MiB/s ETA 00:00[download]  16.5% of  770.01KiB at    6.83MiB/s ETA 00:00[download]  33.1% of  770.01KiB at    6.19MiB/s ETA 00:00[download]  66.4% of  770.01KiB at    5.78MiB/s ETA 00:00[download] 100.0% of  770.01KiB at    5.60MiB/s ETA 00:00[download] 100% of  770.01KiB in 00:00:00 at 3.79MiB/s                                                         INFO:     127.0.0.1:56584 - "POST /api/download HTTP/1.1" 200 OK
+INFO:     127.0.0.1:39436 - "POST /api/info HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:39438 - "POST /api/download HTTP/1.1" 200 OK
 INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [722939]

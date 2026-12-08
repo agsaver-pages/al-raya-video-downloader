@@ -48,6 +48,57 @@ def safe_filename(name: str) -> str:
     return (name[:120] or "video")
 
 
+CLIENT_SETS = [None, ["tv"], ["web_safari"], ["mweb"], ["tv_embedded"], ["web_embedded"]]
+
+
+class MsgLogger:
+    def __init__(self):
+        self.msgs = []
+
+    def debug(self, m):
+        pass
+
+    def info(self, m):
+        pass
+
+    def warning(self, m):
+        self.msgs.append(str(m))
+
+    def error(self, m):
+        self.msgs.append(str(m))
+
+
+def is_format_problem(e):
+    t = str(e).lower()
+    return "format is not available" in t or "no video formats" in t
+
+
+def run_with_clients(base_opts, work):
+    """Run work(ydl) trying several YouTube player clients if formats are missing.
+    Returns (result, None) or raises the last error with a short diagnostic."""
+    last = None
+    notes = []
+    for i, clients in enumerate(CLIENT_SETS):
+        opts = dict(base_opts)
+        lg = MsgLogger()
+        opts["logger"] = lg
+        opts.pop("quiet", None)
+        opts.pop("no_warnings", None)
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                return work(ydl)
+        except Exception as e:
+            last = e
+            w = " | ".join(m for m in lg.msgs if "WARNING" in m or "ERROR" in m)[:200]
+            notes.append("%s: %s" % (",".join(clients) if clients else "default", re.sub(r"\s+", " ", w)[:120]))
+            if not is_format_problem(e):
+                raise
+    detail = re.sub(r"\s+", " ", str(last))[:160]
+    raise RuntimeError(detail + " [tried: " + " ; ".join(notes)[:420] + "]")
+
+
 class InfoRequest(BaseModel):
     url: str
     cookies: str = ""
@@ -115,10 +166,9 @@ def info(req: InfoRequest):
     if ckpath:
         opts["cookiefile"] = ckpath
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            meta = ydl.extract_info(url, download=False)
+        meta = run_with_clients(opts, lambda ydl: ydl.extract_info(url, download=False))
     except Exception as e:
-        detail = re.sub(r"\s+", " ", str(e))[:220]
+        detail = re.sub(r"\s+", " ", str(e))[:700]
         raise HTTPException(400, "Could not read this link. " + detail)
     finally:
         drop_file(ckpath)
@@ -186,19 +236,10 @@ def do_download(url, quality, start, end, cookies):
     if ckpath:
         opts["cookiefile"] = ckpath
     try:
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-        except Exception as e1:
-            if "format is not available" not in str(e1).lower() or preset["ext"] == "mp3":
-                raise
-            opts2 = dict(opts)
-            opts2["format"] = "best/bv*+ba"
-            with yt_dlp.YoutubeDL(opts2) as ydl:
-                ydl.download([url])
+        run_with_clients(opts, lambda ydl: ydl.download([url]))
     except Exception as e:
         shutil.rmtree(workdir, ignore_errors=True)
-        detail = re.sub(r"\s+", " ", str(e))[:220]
+        detail = re.sub(r"\s+", " ", str(e))[:700]
         raise HTTPException(400, "Download failed. " + detail)
     finally:
         drop_file(ckpath)
