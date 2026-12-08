@@ -180,6 +180,10 @@ def compute_options(ydl, meta):
     if not groups:
         n = meta.get("filesize") or meta.get("filesize_approx") or head_size(meta.get("url") or meta.get("webpage_url"))
         groups = [[("x",), QUALITY_PRESETS[1], 0, int(n) if n else None]]
+    if len(groups) == 1 and groups[0][3] is None:
+        n = meta.get("filesize") or meta.get("filesize_approx") or head_size(meta.get("url") or meta.get("webpage_url"))
+        if n:
+            groups[0][3] = int(n)
     options = []
     if len(groups) == 1:
         sig, pr, h, size = groups[0]
