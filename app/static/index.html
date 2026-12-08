@@ -60,8 +60,10 @@
   </div>
 
   <div class="card" id="ytcard" style="display:none">
-    <div style="font-size:15px;color:#1F2937;margin-bottom:10px">YouTube links are downloaded through ssyoutube.com, a separate website that uses your own phone's connection. It is not part of this app and may show ads.</div>
-    <button class="btn" id="ssbtn" type="button">Open in ssyoutube</button>
+    <div style="font-size:15px;color:#1F2937;margin-bottom:10px">YouTube links are downloaded through SSYouTube or Yt5s, separate websites that uses your own phone's connection. It is not part of this app and may show ads.</div>
+    <button class="btn" id="ssbtn" type="button">Open in SSYouTube</button>
+    <button class="btn" id="y5btn" type="button" style="margin-top:10px">Open in Yt5s</button>
+    <div id="y5hint" style="display:none;margin-top:8px;font-size:13px;color:#374151">Your link was copied. Paste it in the box on Yt5s, then pick the quality.</div>
   </div>
 
   <div class="card" id="infoCard" style="display:none">
@@ -214,6 +216,16 @@ function openSs() {
   if (!u) return;
   if (window.AGApp) { location.href = u; } else { window.open(u, '_blank', 'noopener'); }
 }
+function openY5() {
+  const raw = $('url').value.trim();
+  if (!ytId(raw)) return;
+  let copied = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(raw); copied = true; } } catch (e) {}
+  $('y5hint').style.display = 'block';
+  $('y5hint').textContent = copied ? 'Your link was copied. Paste it in the box on Yt5s, then pick the quality.' : 'Copy your link, then paste it in the box on Yt5s.';
+  const u = 'https://yt5s.com/en/home';
+  if (window.AGApp) { location.href = u; } else { window.open(u, '_blank', 'noopener'); }
+}
 function showYt() {
   const u = $('url').value.trim();
   const yt = ssUrl(u);
@@ -223,6 +235,7 @@ function showYt() {
   return !!yt;
 }
 $('ssbtn').addEventListener('click', openSs);
+$('y5btn').addEventListener('click', openY5);
 $('url').addEventListener('input', showYt);
 
 loadQualities();

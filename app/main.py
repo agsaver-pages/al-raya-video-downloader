@@ -142,7 +142,7 @@ YT_RE = re.compile(r"^https?://(?:[\w-]+\.)?(?:youtube\.com|youtu\.be|youtube-no
 
 def refuse_youtube(url):
     if YT_RE.match((url or "").strip()):
-        raise HTTPException(400, "YouTube links are opened through ssyoutube.com. Use the Open in ssyoutube button.")
+        raise HTTPException(400, "YouTube links are opened through SSYouTube or Yt5s. Use the buttons on the page.")
 
 
 def fmt_size(f, duration):
