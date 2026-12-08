@@ -1,0 +1,28 @@
+name: Emulator smoke test
+on: [push, workflow_dispatch]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run emulator, install app, screenshot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: Nexus 6
+          script: |
+            adb install -r test-apk/webdl.apk
+            adb shell monkey -p com.alraya.videodl_en -c android.intent.category.LAUNCHER 1
+            sleep 20
+            adb exec-out screencap -p > shot1.png || adb shell screencap -p /sdcard/shot1.png
+            sleep 50
+            adb exec-out screencap -p > shot2.png || adb shell screencap -p /sdcard/shot2.png
+            adb shell dumpsys window | grep -i mCurrentFocus || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-shots
+          path: |
+            shot1.png
+            shot2.png
