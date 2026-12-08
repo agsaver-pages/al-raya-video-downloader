@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 
@@ -397,12 +398,6 @@ def do_download(url, quality, start, end, cookies):
         }]
     else:
         opts["merge_output_format"] = "mp4"
-    if start_s is not None or end_s is not None:
-        rng = [[start_s if start_s is not None else 0,
-                end_s if end_s is not None else float("inf")]]
-        opts["download_ranges"] = download_range_func([], rng)
-        opts["force_keyframes_at_cuts"] = False  # lossless cut (copy), starts at nearest earlier keyframe; re-encoding is too slow on the free CPU
-
     ckpath = write_cookie_file(cookies)
     if ckpath:
         opts["cookiefile"] = ckpath
@@ -421,6 +416,25 @@ def do_download(url, quality, start, end, cookies):
         raise HTTPException(500, "Nothing was produced. Please try another quality.")
     filename = files[0]
     path = os.path.join(workdir, filename)
+    if start_s is not None or end_s is not None:
+        base, ext = os.path.splitext(path)
+        cut = base + ".cut" + ext
+        cmd = ["ffmpeg", "-y", "-v", "error"]
+        if start_s:
+            cmd += ["-ss", "%.3f" % start_s]
+        cmd += ["-i", path]
+        if end_s is not None:
+            cmd += ["-t", "%.3f" % (end_s - (start_s or 0))]
+        cmd += ["-c", "copy", "-movflags", "+faststart", "-avoid_negative_ts", "make_zero", cut]
+        try:
+            subprocess.run(cmd, check=True, timeout=240, capture_output=True)
+            if os.path.getsize(cut) < 2048:
+                raise RuntimeError("empty cut")
+            os.remove(path)
+            os.rename(cut, path)
+        except Exception as e:
+            shutil.rmtree(workdir, ignore_errors=True)
+            raise HTTPException(400, "Could not cut that part. Try other times, or download the whole video.")
     target_h = PRESET_HEIGHT.get(preset["id"])
     if ENABLE_SHRINK and target_h and target_h <= 720 and preset["ext"] == "mp4":
         ph = probe_height(path)
