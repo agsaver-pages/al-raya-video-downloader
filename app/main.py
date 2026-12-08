@@ -1,0 +1,161 @@
+import os
+import re
+import shutil
+import tempfile
+import threading
+
+import yt_dlp
+from yt_dlp.utils import download_range_func
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+app = FastAPI(title="Al Raya Video Downloader")
+app.mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
+
+DOWNLOAD_DIR = tempfile.mkdtemp(prefix="rayadl-")
+
+QUALITY_PRESETS = [
+    {"id": "best",  "label": "Best quality (MP4)", "format": "bv*+ba/b", "ext": "mp4"},
+    {"id": "1080p", "label": "1080p Full HD",      "format": "bv*[height<=1080]+ba/b[height<=1080]/b", "ext": "mp4"},
+    {"id": "720p",  "label": "720p HD",            "format": "bv*[height<=720]+ba/b[height<=720]/b", "ext": "mp4"},
+    {"id": "480p",  "label": "480p",               "format": "bv*[height<=480]+ba/b[height<=480]/b", "ext": "mp4"},
+    {"id": "360p",  "label": "360p (small)",       "format": "bv*[height<=360]+ba/b[height<=360]/b", "ext": "mp4"},
+    {"id": "audio", "label": "Audio only (MP3)",   "format": "ba/b", "ext": "mp3"},
+]
+PRESET_BY_ID = {p["id"]: p for p in QUALITY_PRESETS}
+
+TIME_RE = re.compile(r"^\s*(\d{1,3}:)?\d{1,2}(:\d{1,2})?(\.\d+)?\s*$")
+
+
+def parse_time_to_seconds(value: str):
+    """Accept 'ss', 'mm:ss' or 'hh:mm:ss'; return float seconds or None."""
+    if not value or not TIME_RE.match(value):
+        return None
+    parts = [float(p) for p in value.strip().split(":")]
+    seconds = 0.0
+    for p in parts:
+        seconds = seconds * 60 + p
+    return seconds
+
+
+def safe_filename(name: str) -> str:
+    name = re.sub(r'[\\/:*?"<>|\r\n]+', " ", name).strip()
+    return (name[:120] or "video")
+
+
+class InfoRequest(BaseModel):
+    url: str
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    html_path = os.path.join(os.path.dirname(__file__), "static", "index.html")
+    with open(html_path, encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "ytdlp": yt_dlp.version.__version__}
+
+
+@app.get("/api/qualities")
+def qualities():
+    return {"qualities": [{"id": p["id"], "label": p["label"]} for p in QUALITY_PRESETS]}
+
+
+@app.post("/api/info")
+def info(req: InfoRequest):
+    url = (req.url or "").strip()
+    if not url:
+        raise HTTPException(400, "Please paste a video link.")
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            meta = ydl.extract_info(url, download=False)
+    except Exception as e:
+        raise HTTPException(400, "Could not read this link. Make sure it is a public video. (%s)" % type(e).__name__)
+    if not meta:
+        raise HTTPException(400, "No video found at this link.")
+    duration = meta.get("duration")
+    return {
+        "title": meta.get("title") or "video",
+        "thumbnail": meta.get("thumbnail"),
+        "uploader": meta.get("uploader") or meta.get("channel"),
+        "duration": duration,
+        "duration_text": ("%d:%02d" % (duration // 60, duration % 60)) if duration else None,
+        "webpage_url": meta.get("webpage_url") or url,
+    }
+
+
+@app.get("/api/download")
+def download(url: str, quality: str = "best", start: str = "", end: str = ""):
+    url = (url or "").strip()
+    preset = PRESET_BY_ID.get(quality, PRESET_BY_ID["best"])
+    if not url:
+        raise HTTPException(400, "Missing video link.")
+    start_s = parse_time_to_seconds(start)
+    end_s = parse_time_to_seconds(end)
+    if (start and start_s is None) or (end and end_s is None):
+        raise HTTPException(400, "From/to must look like 90, 1:30 or 00:01:30.")
+    if start_s is not None and end_s is not None and end_s <= start_s:
+        raise HTTPException(400, "The 'to' time must be after the 'from' time.")
+
+    workdir = tempfile.mkdtemp(dir=DOWNLOAD_DIR)
+    outtmpl = os.path.join(workdir, "%(title).100s.%(ext)s")
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "format": preset["format"],
+        "outtmpl": outtmpl,
+        "restrictfilenames": False,
+    }
+    if preset["ext"] == "mp3":
+        opts["postprocessors"] = [{
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "mp3",
+            "preferredquality": "192",
+        }]
+    else:
+        opts["merge_output_format"] = "mp4"
+    if start_s is not None or end_s is not None:
+        rng = [[start_s if start_s is not None else 0,
+                end_s if end_s is not None else float("inf")]]
+        opts["download_ranges"] = download_range_func([], rng)
+        opts["force_keyframes_at_cuts"] = True
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+    except Exception as e:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise HTTPException(400, "Download failed. The video may be private, region-locked or too large. (%s)" % type(e).__name__)
+
+    files = [f for f in os.listdir(workdir) if os.path.isfile(os.path.join(workdir, f))]
+    if not files:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise HTTPException(500, "Nothing was produced. Please try another quality.")
+    filename = files[0]
+    path = os.path.join(workdir, filename)
+    download_name = safe_filename(os.path.splitext(filename)[0]) + os.path.splitext(filename)[1]
+
+    def cleanup():
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    response = FileResponse(path, filename=download_name, media_type="application/octet-stream")
+    threading.Thread(target=_cleanup_after_send, args=(workdir,), daemon=True).start()
+    return response
+
+
+def _cleanup_after_send(workdir, delay=600):
+    import time
+    time.sleep(delay)
+    shutil.rmtree(workdir, ignore_errors=True)
+
+
+@app.exception_handler(HTTPException)
+def http_exc_handler(request, exc):
+    return JSONResponse(status_code=exc.status_code, content={"error": exc.detail})

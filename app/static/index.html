@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Al Raya Video Downloader</title>
+<meta name="theme-color" content="#006B2C">
+<link rel="manifest" href="/static/manifest.json">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI', system-ui, -apple-system, sans-serif; }
+  body { background:#F8FAFC; color:#1F2937; min-height:100vh; display:flex; flex-direction:column; align-items:center; }
+  .wrap { width:100%; max-width:520px; padding:24px 16px 48px; }
+  .header { display:flex; align-items:center; gap:12px; margin-bottom:24px; }
+  .logo { width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#17A34A,#006B2C); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .logo svg { width:24px; height:24px; }
+  h1 { font-size:20px; font-weight:700; color:#006B2C; }
+  .sub { font-size:13px; color:#6B7280; margin-top:2px; }
+  .card { background:#fff; border-radius:24px; padding:20px; box-shadow:0 1px 3px rgba(0,0,0,.06); margin-bottom:16px; }
+  label { display:block; font-size:13px; font-weight:600; color:#374151; margin-bottom:8px; }
+  input[type=text], input[type=url] { width:100%; padding:12px 14px; border:none; background:#F3F4F6; border-radius:16px; font-size:15px; color:#1F2937; outline:none; }
+  input:focus { box-shadow:0 0 0 2px #17A34A55; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:9px 16px; border-radius:999px; background:#E5E7EB; border:none; font-size:14px; font-weight:600; color:#374151; cursor:pointer; transition:all .15s; }
+  .chip.active { background:#006B2C; color:#fff; }
+  .timerow { display:flex; gap:12px; }
+  .timerow > div { flex:1; }
+  .btn { width:100%; padding:14px; border:none; border-radius:16px; background:#006B2C; color:#fff; font-size:16px; font-weight:700; cursor:pointer; transition:background .15s; }
+  .btn:hover { background:#058236; }
+  .btn:disabled { background:#9CA3AF; cursor:not-allowed; }
+  .btn.secondary { background:#E5E7EB; color:#006B2C; }
+  .vidinfo { display:none; gap:14px; align-items:center; margin-bottom:4px; }
+  .vidinfo img { width:120px; border-radius:12px; flex-shrink:0; }
+  .vidinfo .t { font-size:15px; font-weight:700; line-height:1.35; }
+  .vidinfo .m { font-size:13px; color:#6B7280; margin-top:4px; }
+  .status { display:none; margin-top:12px; padding:12px 14px; border-radius:12px; font-size:14px; }
+  .status.info { display:block; background:#ECFDF5; color:#006B2C; }
+  .status.error { display:block; background:#FEF2F2; color:#B91C1C; }
+  .spinner { display:inline-block; width:14px; height:14px; border:2px solid #006B2C33; border-top-color:#006B2C; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .note { font-size:12px; color:#9CA3AF; text-align:center; margin-top:16px; line-height:1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v12"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Video Downloader</h1>
+      <div class="sub">Al Raya Engineering Consultancy</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="url">Video link (YouTube, Facebook, Instagram)</label>
+    <input type="url" id="url" placeholder="Paste the video link here" autocomplete="off">
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="card" id="infoCard" style="display:none">
+    <div class="vidinfo" id="vidinfo">
+      <img id="thumb" alt="">
+      <div>
+        <div class="t" id="vtitle"></div>
+        <div class="m" id="vmeta"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>Quality</label>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="card">
+    <label>Cut a part (optional)</label>
+    <div class="timerow">
+      <div>
+        <label for="start" style="font-weight:400;color:#6B7280">From</label>
+        <input type="text" id="start" placeholder="0:00">
+      </div>
+      <div>
+        <label for="end" style="font-weight:400;color:#6B7280">To</label>
+        <input type="text" id="end" placeholder="1:30">
+      </div>
+    </div>
+  </div>
+
+  <button class="btn" id="go">Download</button>
+
+  <div class="note">Public videos only. The file is prepared on the server, then your browser saves it.<br>Large videos can take a few minutes.</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let quality = '720p';
+let qualities = [];
+
+async function loadQualities() {
+  try {
+    const r = await fetch('/api/qualities');
+    const d = await r.json();
+    qualities = d.qualities;
+  } catch (e) {
+    qualities = [
+      {id:'best',label:'Best quality (MP4)'},{id:'1080p',label:'1080p Full HD'},
+      {id:'720p',label:'720p HD'},{id:'480p',label:'480p'},{id:'360p',label:'360p (small)'},
+      {id:'audio',label:'Audio only (MP3)'}
+    ];
+  }
+  const box = $('chips');
+  box.innerHTML = '';
+  qualities.forEach(q => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (q.id === quality ? ' active' : '');
+    b.textContent = q.label;
+    b.onclick = () => { quality = q.id; box.querySelectorAll('.chip').forEach(c => c.classList.remove('active')); b.classList.add('active'); };
+    box.appendChild(b);
+  });
+}
+
+function setStatus(msg, kind) {
+  const s = $('status');
+  s.className = 'status ' + kind;
+  s.innerHTML = msg;
+}
+
+async function fetchInfo(url) {
+  setStatus('<span class="spinner"></span>Reading the link…', 'info');
+  $('infoCard').style.display = 'none';
+  const r = await fetch('/api/info', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+  const d = await r.json();
+  if (!r.ok) { setStatus(d.error || 'Could not read this link.', 'error'); return null; }
+  $('infoCard').style.display = 'block';
+  $('vidinfo').style.display = 'flex';
+  if (d.thumbnail) { $('thumb').src = d.thumbnail; $('thumb').style.display = 'block'; } else { $('thumb').style.display = 'none'; }
+  $('vtitle').textContent = d.title;
+  $('vmeta').textContent = [d.uploader, d.duration_text].filter(Boolean).join(' · ');
+  setStatus('Ready. Pick a quality and tap Download.', 'info');
+  return d;
+}
+
+let infoTimer = null;
+$('url').addEventListener('input', () => {
+  clearTimeout(infoTimer);
+  const u = $('url').value.trim();
+  if (u.length > 12 && /^https?:\/\//i.test(u)) infoTimer = setTimeout(() => fetchInfo(u), 700);
+});
+
+$('go').addEventListener('click', async () => {
+  const url = $('url').value.trim();
+  if (!url) { setStatus('Please paste a video link first.', 'error'); return; }
+  const start = $('start').value.trim(), end = $('end').value.trim();
+  setStatus('<span class="spinner"></span>Preparing your file on the server… keep this page open.', 'info');
+  $('go').disabled = true;
+  try {
+    const qs = new URLSearchParams({url, quality});
+    if (start) qs.set('start', start);
+    if (end) qs.set('end', end);
+    const r = await fetch('/api/download?' + qs.toString());
+    if (!r.ok) {
+      let msg = 'Download failed.';
+      try { msg = (await r.json()).error || msg; } catch (e) {}
+      setStatus(msg, 'error');
+      return;
+    }
+    const blob = await r.blob();
+    const cd = r.headers.get('Content-Disposition') || '';
+    let name = 'video.mp4';
+    const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)/i);
+    if (m) name = decodeURIComponent(m[1]);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setStatus('Done — the file is saving to your device.', 'info');
+  } catch (e) {
+    setStatus('Network error. Please try again.', 'error');
+  } finally {
+    $('go').disabled = false;
+  }
+});
+
+loadQualities();
+</script>
+</body>
+</html>
