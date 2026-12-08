@@ -14,16 +14,18 @@ from pydantic import BaseModel
 app = FastAPI(title="A.G Saver")
 app.mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
 
+YT_COMMON = {"js_runtimes": {"node": {}}, "remote_components": ["ejs:github"]}
+
 DOWNLOAD_DIR = tempfile.mkdtemp(prefix="rayadl-")
 
 QUALITY_PRESETS = [
-    {"id": "1080p", "label": "1080p Full HD", "format": "bv*[height<=1080]+ba/b[height<=1080]/b", "ext": "mp4"},
-    {"id": "720p",  "label": "720p HD",       "format": "bv*[height<=720]+ba/b[height<=720]/b", "ext": "mp4"},
-    {"id": "480p",  "label": "480p",          "format": "bv*[height<=480]+ba/b[height<=480]/b", "ext": "mp4"},
-    {"id": "360p",  "label": "360p",          "format": "bv*[height<=360]+ba/b[height<=360]/b", "ext": "mp4"},
-    {"id": "240p",  "label": "240p",          "format": "bv*[height<=240]+ba/b[height<=240]/b", "ext": "mp4"},
-    {"id": "144p",  "label": "144p (smallest)", "format": "bv*[height<=144]+ba/b[height<=144]/b", "ext": "mp4"},
-    {"id": "audio", "label": "Audio only (MP3)", "format": "ba/b", "ext": "mp3"},
+    {"id": "1080p", "label": "1080p Full HD", "format": "bv*[height<=1080]+ba/b[height<=1080]/bv*[height<=1080]/bv*+ba/b/best", "ext": "mp4"},
+    {"id": "720p",  "label": "720p HD",       "format": "bv*[height<=720]+ba/b[height<=720]/bv*[height<=720]/bv*+ba/b/best", "ext": "mp4"},
+    {"id": "480p",  "label": "480p",          "format": "bv*[height<=480]+ba/b[height<=480]/bv*[height<=480]/bv*+ba/b/best", "ext": "mp4"},
+    {"id": "360p",  "label": "360p",          "format": "bv*[height<=360]+ba/b[height<=360]/bv*[height<=360]/bv*+ba/b/best", "ext": "mp4"},
+    {"id": "240p",  "label": "240p",          "format": "bv*[height<=240]+ba/b[height<=240]/bv*[height<=240]/bv*+ba/b/best", "ext": "mp4"},
+    {"id": "144p",  "label": "144p (smallest)", "format": "bv*[height<=144]+ba/b[height<=144]/bv*[height<=144]/bv*+ba/b/best", "ext": "mp4"},
+    {"id": "audio", "label": "Audio only (MP3)", "format": "ba/b/bv*/best", "ext": "mp3"},
 ]
 PRESET_BY_ID = {p["id"]: p for p in QUALITY_PRESETS}
 
@@ -108,7 +110,7 @@ def info(req: InfoRequest):
     url = (req.url or "").strip()
     if not url:
         raise HTTPException(400, "Please paste a video link.")
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True, **YT_COMMON}
     ckpath = write_cookie_file(req.cookies)
     if ckpath:
         opts["cookiefile"] = ckpath
@@ -161,6 +163,7 @@ def do_download(url, quality, start, end, cookies):
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        **YT_COMMON,
         "format": preset["format"],
         "outtmpl": outtmpl,
         "restrictfilenames": False,
@@ -183,8 +186,16 @@ def do_download(url, quality, start, end, cookies):
     if ckpath:
         opts["cookiefile"] = ckpath
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([url])
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([url])
+        except Exception as e1:
+            if "format is not available" not in str(e1).lower() or preset["ext"] == "mp3":
+                raise
+            opts2 = dict(opts)
+            opts2["format"] = "best/bv*+ba"
+            with yt_dlp.YoutubeDL(opts2) as ydl:
+                ydl.download([url])
     except Exception as e:
         shutil.rmtree(workdir, ignore_errors=True)
         detail = re.sub(r"\s+", " ", str(e))[:220]
