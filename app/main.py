@@ -28,6 +28,10 @@ QUALITY_PRESETS = [
     {"id": "audio", "label": "Audio only (MP3)", "format": "ba/b/bv*/best", "ext": "mp3"},
 ]
 PRESET_BY_ID = {p["id"]: p for p in QUALITY_PRESETS}
+PRESET_HEIGHT = {"1080p": 1080, "720p": 720, "480p": 480, "360p": 360, "240p": 240, "144p": 144}
+# target video bitrate (bits/s) when we have to shrink a single-file source ourselves
+SHRINK_VBR = {1080: 2500000, 720: 1400000, 480: 700000, 360: 450000, 240: 250000, 144: 120000}
+SHRINK_ABR = 64000
 
 TIME_RE = re.compile(r"^\s*(\d{1,3}:)?\d{1,2}(:\d{1,2})?(\.\d+)?\s*$")
 
@@ -193,11 +197,49 @@ def compute_options(ydl, meta):
         for sig, pr, h, size in groups:
             label = ("%dp" % h) if h else pr["label"]
             options.append({"id": pr["id"], "label": label, "size": size})
+    if len(groups) == 1 and groups[0][2] and duration:
+        H, osize = groups[0][2], groups[0][3]
+        for pid, ph in PRESET_HEIGHT.items():
+            if ph < H * 0.95 and ph <= 720:
+                est = int((SHRINK_VBR[ph] + SHRINK_ABR) * duration / 8)
+                if osize:
+                    est = min(est, int(osize * 0.95))
+                options.append({"id": pid, "label": "%dp (smaller, converted)" % ph, "size": est})
     if duration:
         options.append({"id": "audio", "label": "Audio only (MP3)", "size": int(duration * 192000 / 8)})
     else:
         options.append({"id": "audio", "label": "Audio only (MP3)", "size": None})
     return options
+
+
+def probe_height(path):
+    import subprocess
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        return int(out.split(",")[0]) if out else 0
+    except Exception:
+        return 0
+
+
+def shrink_video(path, height):
+    """Re-encode to at most `height` px tall. Returns new path (or the old one if it fails)."""
+    import subprocess
+    vbr = SHRINK_VBR.get(height, 450000)
+    out = os.path.splitext(path)[0] + ".s%d.mp4" % height
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", path, "-vf", "scale=-2:%d" % height,
+           "-c:v", "libx264", "-preset", "veryfast", "-b:v", str(vbr), "-maxrate", str(int(vbr * 1.3)), "-bufsize", str(vbr * 2),
+           "-c:a", "aac", "-b:a", str(SHRINK_ABR), "-movflags", "+faststart", out]
+    try:
+        subprocess.run(cmd, check=True, timeout=1500)
+        os.remove(path)
+        return out
+    except Exception:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+        return path
 
 
 def head_size(url):
@@ -375,6 +417,14 @@ def do_download(url, quality, start, end, cookies):
         raise HTTPException(500, "Nothing was produced. Please try another quality.")
     filename = files[0]
     path = os.path.join(workdir, filename)
+    target_h = PRESET_HEIGHT.get(preset["id"])
+    if target_h and target_h <= 720 and preset["ext"] == "mp4":
+        ph = probe_height(path)
+        if ph and ph > target_h * 1.05:
+            newp = shrink_video(path, target_h)
+            if newp != path:
+                path = newp
+                filename = os.path.basename(newp)
     download_name = safe_filename(os.path.splitext(filename)[0]) + os.path.splitext(filename)[1]
 
     def cleanup():
