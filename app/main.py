@@ -48,6 +48,42 @@ def safe_filename(name: str) -> str:
 
 class InfoRequest(BaseModel):
     url: str
+    cookies: str = ""
+
+
+class DownloadRequest(BaseModel):
+    url: str
+    quality: str = "720p"
+    start: str = ""
+    end: str = ""
+    cookies: str = ""
+
+
+def write_cookie_file(text: str):
+    """Write the caller's cookies to a private temp file for ONE request.
+    Returns the path or None. The caller must delete it afterwards. Never logged, never kept."""
+    text = (text or "").strip()
+    if not text or len(text) > 200000:
+        return None
+    lines = ["# Netscape HTTP Cookie File"]
+    for ln in text.splitlines():
+        if len(ln.split("\t")) == 7:
+            lines.append(ln.strip("\r"))
+    if len(lines) < 2:
+        return None
+    fd, path = tempfile.mkstemp(prefix="ck-", suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(path, 0o600)
+    return path
+
+
+def drop_file(path):
+    if path:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -73,12 +109,17 @@ def info(req: InfoRequest):
     if not url:
         raise HTTPException(400, "Please paste a video link.")
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    ckpath = write_cookie_file(req.cookies)
+    if ckpath:
+        opts["cookiefile"] = ckpath
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             meta = ydl.extract_info(url, download=False)
     except Exception as e:
         detail = re.sub(r"\s+", " ", str(e))[:220]
         raise HTTPException(400, "Could not read this link. " + detail)
+    finally:
+        drop_file(ckpath)
     if not meta:
         raise HTTPException(400, "No video found at this link.")
     duration = meta.get("duration")
@@ -93,9 +134,18 @@ def info(req: InfoRequest):
 
 
 @app.get("/api/download")
-def download(url: str, quality: str = "best", start: str = "", end: str = ""):
+def download_get(url: str, quality: str = "720p", start: str = "", end: str = ""):
+    return do_download(url, quality, start, end, "")
+
+
+@app.post("/api/download")
+def download_post(req: DownloadRequest):
+    return do_download(req.url, req.quality, req.start, req.end, req.cookies)
+
+
+def do_download(url, quality, start, end, cookies):
     url = (url or "").strip()
-    preset = PRESET_BY_ID.get(quality, PRESET_BY_ID["best"])
+    preset = PRESET_BY_ID.get(quality, PRESET_BY_ID["720p"])
     if not url:
         raise HTTPException(400, "Missing video link.")
     start_s = parse_time_to_seconds(start)
@@ -129,6 +179,9 @@ def download(url: str, quality: str = "best", start: str = "", end: str = ""):
         opts["download_ranges"] = download_range_func([], rng)
         opts["force_keyframes_at_cuts"] = True
 
+    ckpath = write_cookie_file(cookies)
+    if ckpath:
+        opts["cookiefile"] = ckpath
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([url])
@@ -136,6 +189,8 @@ def download(url: str, quality: str = "best", start: str = "", end: str = ""):
         shutil.rmtree(workdir, ignore_errors=True)
         detail = re.sub(r"\s+", " ", str(e))[:220]
         raise HTTPException(400, "Download failed. " + detail)
+    finally:
+        drop_file(ckpath)
 
     files = [f for f in os.listdir(workdir) if os.path.isfile(os.path.join(workdir, f))]
     if not files:

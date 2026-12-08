@@ -72,6 +72,12 @@
   <div class="card">
     <label>Quality</label>
     <select class="qselect" id="chips"></select>
+    <div id="ytbox" style="display:none;margin-top:14px;padding:12px;border-radius:10px;background:#F3F4F6;font-size:13px;color:#374151">
+      <div id="ytstate" style="margin-bottom:8px"></div>
+      <button id="ytlogin" type="button" style="padding:9px 14px;border:none;border-radius:8px;background:#006B2C;color:#fff;font-weight:600"></button>
+      <button id="ytout" type="button" style="padding:9px 14px;border:none;border-radius:8px;background:#E5E7EB;color:#374151;font-weight:600;margin-left:6px">Disconnect</button>
+      <div style="margin-top:8px;font-size:12px;color:#6B7280">Your login stays on your phone and is sent only with your own download request. The server does not save it.</div>
+    </div>
   </div>
 
   <div class="card">
@@ -131,7 +137,7 @@ function setStatus(msg, kind) {
 async function fetchInfo(url) {
   setStatus('<span class="spinner"></span>Reading the link…', 'info');
   $('infoCard').style.display = 'none';
-  const r = await fetch('/api/info', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+  const r = await fetch('/api/info', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url, cookies: getCookies()})});
   const d = await r.json();
   if (!r.ok) { setStatus(d.error || 'Could not read this link.', 'error'); return null; }
   $('infoCard').style.display = 'block';
@@ -157,10 +163,8 @@ $('go').addEventListener('click', async () => {
   setStatus('<span class="spinner"></span>Preparing your file on the server… keep this page open.', 'info');
   $('go').disabled = true;
   try {
-    const qs = new URLSearchParams({url, quality});
-    if (start) qs.set('start', start);
-    if (end) qs.set('end', end);
-    const r = await fetch('/api/download?' + qs.toString());
+    const r = await fetch('/api/download', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url, quality, start, end, cookies: getCookies()})});
     if (!r.ok) {
       let msg = 'Download failed.';
       try { msg = (await r.json()).error || msg; } catch (e) {}
@@ -185,6 +189,22 @@ $('go').addEventListener('click', async () => {
     $('go').disabled = false;
   }
 });
+
+// ---- YouTube login (only inside the A.G Saver app) ----
+function getCookies() { try { return (window.AGApp && AGApp.getCookies()) || ''; } catch (e) { return ''; } }
+function renderYt() {
+  const box = $('ytbox');
+  if (!window.AGApp) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const on = !!getCookies();
+  $('ytstate').textContent = on ? 'YouTube login: connected on this phone' : 'YouTube login: not connected';
+  $('ytlogin').textContent = on ? 'Reconnect' : 'Connect YouTube';
+  $('ytout').style.display = on ? 'inline-block' : 'none';
+}
+window.agCookiesChanged = renderYt;
+$('ytlogin').addEventListener('click', () => { try { AGApp.loginYouTube(); } catch (e) {} });
+$('ytout').addEventListener('click', () => { try { AGApp.logout(); } catch (e) {} renderYt(); });
+renderYt();
 
 loadQualities();
 </script>
