@@ -76,7 +76,8 @@ def info(req: InfoRequest):
         with yt_dlp.YoutubeDL(opts) as ydl:
             meta = ydl.extract_info(url, download=False)
     except Exception as e:
-        raise HTTPException(400, "Could not read this link. Make sure it is a public video. (%s)" % type(e).__name__)
+        detail = re.sub(r"\s+", " ", str(e))[:220]
+        raise HTTPException(400, "Could not read this link. " + detail)
     if not meta:
         raise HTTPException(400, "No video found at this link.")
     duration = meta.get("duration")
@@ -132,7 +133,8 @@ def download(url: str, quality: str = "best", start: str = "", end: str = ""):
             ydl.download([url])
     except Exception as e:
         shutil.rmtree(workdir, ignore_errors=True)
-        raise HTTPException(400, "Download failed. The video may be private, region-locked or too large. (%s)" % type(e).__name__)
+        detail = re.sub(r"\s+", " ", str(e))[:220]
+        raise HTTPException(400, "Download failed. " + detail)
 
     files = [f for f in os.listdir(workdir) if os.path.isfile(os.path.join(workdir, f))]
     if not files:
