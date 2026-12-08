@@ -152,33 +152,48 @@ def fmt_size(f, duration):
     return n
 
 
-def compute_sizes(ydl, meta):
-    """Estimated full-file size in bytes per quality id (None when unknown)."""
-    out = {}
+def compute_options(ydl, meta):
+    """Honest quality list: only choices the source really offers, with estimated sizes."""
     formats = meta.get("formats") or []
     duration = meta.get("duration")
+    groups = []  # [signature, first_preset, height, size]
+    seen = {}
     for pr in QUALITY_PRESETS:
+        if pr["id"] == "audio":
+            continue
         try:
             sel = ydl.build_format_selector(pr["format"])
             picked = list(sel({"formats": formats, "incomplete_formats": [f for f in formats if f.get("vcodec") == "none" or f.get("acodec") == "none"]}))
-            if not picked:
-                out[pr["id"]] = None
-                continue
-            r = picked[0]
-            parts = r.get("requested_formats") or [r]
-            sizes = [fmt_size(x, duration) for x in parts]
-            out[pr["id"]] = int(sum(sizes)) if sizes and all(sizes) else None
         except Exception:
-            out[pr["id"]] = None
-    if not formats or all(v is None for v in out.values()):
-        n = meta.get("filesize") or meta.get("filesize_approx")
-        if not n:
-            direct = meta.get("url") or meta.get("webpage_url")
-            n = head_size(direct)
-        if n:
-            out = {k: int(n) for k in out if k != "audio"}
-            out["audio"] = None
-    return out
+            picked = []
+        if not picked:
+            continue
+        parts = picked[0].get("requested_formats") or [picked[0]]
+        sig = tuple(str(x.get("format_id")) for x in parts)
+        if sig in seen:
+            continue
+        sizes = [fmt_size(x, duration) for x in parts]
+        size = int(sum(sizes)) if sizes and all(sizes) else None
+        h = max([x.get("height") or 0 for x in parts] or [0])
+        seen[sig] = True
+        groups.append([sig, pr, h, size])
+    if not groups:
+        n = meta.get("filesize") or meta.get("filesize_approx") or head_size(meta.get("url") or meta.get("webpage_url"))
+        groups = [[("x",), QUALITY_PRESETS[1], 0, int(n) if n else None]]
+    options = []
+    if len(groups) == 1:
+        sig, pr, h, size = groups[0]
+        label = "Original quality" + (" (%dp)" % h if h else "")
+        options.append({"id": pr["id"], "label": label, "size": size})
+    else:
+        for sig, pr, h, size in groups:
+            label = ("%dp" % h) if h else pr["label"]
+            options.append({"id": pr["id"], "label": label, "size": size})
+    if duration:
+        options.append({"id": "audio", "label": "Audio only (MP3)", "size": int(duration * 192000 / 8)})
+    else:
+        options.append({"id": "audio", "label": "Audio only (MP3)", "size": None})
+    return options
 
 
 def head_size(url):
@@ -264,9 +279,9 @@ def info(req: InfoRequest):
     def work(ydl):
         m = ydl.extract_info(url, download=False)
         try:
-            holder["sizes"] = compute_sizes(ydl, m) if m else {}
+            holder["options"] = compute_options(ydl, m) if m else []
         except Exception:
-            holder["sizes"] = {}
+            holder["options"] = []
         return m
 
     try:
@@ -286,7 +301,7 @@ def info(req: InfoRequest):
         "duration": duration,
         "duration_text": ("%d:%02d" % (duration // 60, duration % 60)) if duration else None,
         "webpage_url": meta.get("webpage_url") or url,
-        "sizes": holder.get("sizes", {}),
+        "options": holder.get("options", []),
     }
 
 

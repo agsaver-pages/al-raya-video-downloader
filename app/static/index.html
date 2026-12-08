@@ -106,19 +106,23 @@ const $ = id => document.getElementById(id);
 let quality = '720p';
 let qualities = [];
 let sizes = {};
+let infoOptions = null;
 function humanSize(n) { if (!n) return ''; const mb = n / 1048576; return mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : (mb >= 10 ? Math.round(mb) : mb.toFixed(1)) + ' MB'; }
 function renderOptions() {
   const box = $('chips');
   const cur = box.value || quality;
   box.innerHTML = '';
-  qualities.forEach(q => {
+  const list = infoOptions && infoOptions.length ? infoOptions : qualities.map(q => ({id: q.id, label: q.label, size: null}));
+  list.forEach(q => {
     const o = document.createElement('option');
     o.value = q.id;
-    const sz = humanSize(sizes[q.id]);
+    const sz = humanSize(q.size);
     o.textContent = sz ? q.label + ' - about ' + sz : q.label;
     box.appendChild(o);
   });
-  box.value = cur;
+  const ids = list.map(q => q.id);
+  quality = ids.includes(cur) ? cur : ids[0];
+  box.value = quality;
   box.onchange = () => { quality = box.value; };
 }
 
@@ -146,13 +150,14 @@ function setStatus(msg, kind) {
 async function fetchInfo(url) {
   setStatus('<span class="spinner"></span>Reading the link…', 'info');
   $('infoCard').style.display = 'none';
+  infoOptions = null; renderOptions();
   const r = await fetch('/api/info', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url, cookies: ''})});
   const d = await r.json();
   if (!r.ok) { setStatus(d.error || 'Could not read this link.', 'error'); return null; }
   $('infoCard').style.display = 'block';
   $('vidinfo').style.display = 'flex';
   if (d.thumbnail) { $('thumb').src = d.thumbnail; $('thumb').style.display = 'block'; } else { $('thumb').style.display = 'none'; }
-  sizes = d.sizes || {};
+  infoOptions = d.options || null;
   renderOptions();
   $('vtitle').textContent = d.title;
   $('vmeta').textContent = [d.uploader, d.duration_text].filter(Boolean).join(' · ');
