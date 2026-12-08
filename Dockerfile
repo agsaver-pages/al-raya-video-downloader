@@ -10,7 +10,7 @@ RUN curl -fsSL https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz -
 
 # BgUtils POT provider HTTP server (helps with YouTube bot checks on server IPs)
 RUN git clone --single-branch --branch 2.0.2 --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /pot \
-    && cd /pot/server && npm ci --omit=dev && npx tsc
+    && cd /pot/server && npm ci && npx tsc
 
 WORKDIR /app
 COPY requirements.txt .
