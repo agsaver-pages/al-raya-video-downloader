@@ -137,6 +137,61 @@ def cookie_summary(text):
     return "cookies: %d, has %s." % (n, ",".join(keys) or "no login keys")
 
 
+YT_RE = re.compile(r"^https?://(?:[\w-]+\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/", re.I)
+
+
+def refuse_youtube(url):
+    if YT_RE.match((url or "").strip()):
+        raise HTTPException(400, "YouTube links are opened through ssyoutube.com. Use the Open in ssyoutube button.")
+
+
+def fmt_size(f, duration):
+    n = f.get("filesize") or f.get("filesize_approx")
+    if not n and f.get("tbr") and duration:
+        n = f["tbr"] * 1000 / 8 * duration
+    return n
+
+
+def compute_sizes(ydl, meta):
+    """Estimated full-file size in bytes per quality id (None when unknown)."""
+    out = {}
+    formats = meta.get("formats") or []
+    duration = meta.get("duration")
+    for pr in QUALITY_PRESETS:
+        try:
+            sel = ydl.build_format_selector(pr["format"])
+            picked = list(sel({"formats": formats, "incomplete_formats": [f for f in formats if f.get("vcodec") == "none" or f.get("acodec") == "none"]}))
+            if not picked:
+                out[pr["id"]] = None
+                continue
+            r = picked[0]
+            parts = r.get("requested_formats") or [r]
+            sizes = [fmt_size(x, duration) for x in parts]
+            out[pr["id"]] = int(sum(sizes)) if sizes and all(sizes) else None
+        except Exception:
+            out[pr["id"]] = None
+    if not formats or all(v is None for v in out.values()):
+        n = meta.get("filesize") or meta.get("filesize_approx")
+        if not n:
+            direct = meta.get("url") or meta.get("webpage_url")
+            n = head_size(direct)
+        if n:
+            out = {k: int(n) for k in out if k != "audio"}
+            out["audio"] = None
+    return out
+
+
+def head_size(url):
+    try:
+        import urllib.request
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            n = r.headers.get("Content-Length")
+            return int(n) if n and n.isdigit() else None
+    except Exception:
+        return None
+
+
 class InfoRequest(BaseModel):
     url: str
     cookies: str = ""
@@ -199,12 +254,23 @@ def info(req: InfoRequest):
     url = (req.url or "").strip()
     if not url:
         raise HTTPException(400, "Please paste a video link.")
+    refuse_youtube(url)
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True, **YT_COMMON}
     ckpath = write_cookie_file(req.cookies)
     if ckpath:
         opts["cookiefile"] = ckpath
+    holder = {}
+
+    def work(ydl):
+        m = ydl.extract_info(url, download=False)
+        try:
+            holder["sizes"] = compute_sizes(ydl, m) if m else {}
+        except Exception:
+            holder["sizes"] = {}
+        return m
+
     try:
-        meta = run_with_clients(opts, lambda ydl: ydl.extract_info(url, download=False), url, cookie_summary(req.cookies))
+        meta = run_with_clients(opts, work, url, cookie_summary(req.cookies))
     except Exception as e:
         detail = re.sub(r"\s+", " ", str(e))[:900]
         raise HTTPException(400, "Could not read this link. " + detail)
@@ -220,6 +286,7 @@ def info(req: InfoRequest):
         "duration": duration,
         "duration_text": ("%d:%02d" % (duration // 60, duration % 60)) if duration else None,
         "webpage_url": meta.get("webpage_url") or url,
+        "sizes": holder.get("sizes", {}),
     }
 
 
@@ -238,6 +305,7 @@ def do_download(url, quality, start, end, cookies):
     preset = PRESET_BY_ID.get(quality, PRESET_BY_ID["720p"])
     if not url:
         raise HTTPException(400, "Missing video link.")
+    refuse_youtube(url)
     start_s = parse_time_to_seconds(start)
     end_s = parse_time_to_seconds(end)
     if (start and start_s is None) or (end and end_s is None):

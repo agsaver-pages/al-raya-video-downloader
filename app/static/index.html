@@ -59,6 +59,11 @@
     <div id="status" class="status"></div>
   </div>
 
+  <div class="card" id="ytcard" style="display:none">
+    <div style="font-size:15px;color:#1F2937;margin-bottom:10px">YouTube links are downloaded through ssyoutube.com, a separate website that uses your own phone's connection. It is not part of this app and may show ads.</div>
+    <button class="btn" id="ssbtn" type="button">Open in ssyoutube</button>
+  </div>
+
   <div class="card" id="infoCard" style="display:none">
     <div class="vidinfo" id="vidinfo">
       <img id="thumb" alt="">
@@ -72,12 +77,7 @@
   <div class="card">
     <label>Quality</label>
     <select class="qselect" id="chips"></select>
-    <div id="ytbox" style="display:none;margin-top:14px;padding:12px;border-radius:10px;background:#F3F4F6;font-size:13px;color:#374151">
-      <div id="ytstate" style="margin-bottom:8px"></div>
-      <button id="ytlogin" type="button" style="padding:9px 14px;border:none;border-radius:8px;background:#006B2C;color:#fff;font-weight:600"></button>
-      <button id="ytout" type="button" style="padding:9px 14px;border:none;border-radius:8px;background:#E5E7EB;color:#374151;font-weight:600;margin-left:6px">Disconnect</button>
-      <div style="margin-top:8px;font-size:12px;color:#6B7280">Your login stays on your phone and is sent only with your own download request. The server does not save it.</div>
-    </div>
+    
   </div>
 
   <div class="card">
@@ -103,6 +103,22 @@
 const $ = id => document.getElementById(id);
 let quality = '720p';
 let qualities = [];
+let sizes = {};
+function humanSize(n) { if (!n) return ''; const mb = n / 1048576; return mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : (mb >= 10 ? Math.round(mb) : mb.toFixed(1)) + ' MB'; }
+function renderOptions() {
+  const box = $('chips');
+  const cur = box.value || quality;
+  box.innerHTML = '';
+  qualities.forEach(q => {
+    const o = document.createElement('option');
+    o.value = q.id;
+    const sz = humanSize(sizes[q.id]);
+    o.textContent = sz ? q.label + ' - about ' + sz : q.label;
+    box.appendChild(o);
+  });
+  box.value = cur;
+  box.onchange = () => { quality = box.value; };
+}
 
 async function loadQualities() {
   try {
@@ -116,16 +132,7 @@ async function loadQualities() {
       {id:'audio',label:'Audio only (MP3)'}
     ];
   }
-  const box = $('chips');
-  box.innerHTML = '';
-  qualities.forEach(q => {
-    const o = document.createElement('option');
-    o.value = q.id;
-    o.textContent = q.label;
-    box.appendChild(o);
-  });
-  box.value = quality;
-  box.onchange = () => { quality = box.value; };
+  box_init();
 }
 
 function setStatus(msg, kind) {
@@ -137,34 +144,38 @@ function setStatus(msg, kind) {
 async function fetchInfo(url) {
   setStatus('<span class="spinner"></span>Reading the link…', 'info');
   $('infoCard').style.display = 'none';
-  const r = await fetch('/api/info', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url, cookies: getCookies()})});
+  const r = await fetch('/api/info', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url, cookies: ''})});
   const d = await r.json();
   if (!r.ok) { setStatus(d.error || 'Could not read this link.', 'error'); return null; }
   $('infoCard').style.display = 'block';
   $('vidinfo').style.display = 'flex';
   if (d.thumbnail) { $('thumb').src = d.thumbnail; $('thumb').style.display = 'block'; } else { $('thumb').style.display = 'none'; }
+  sizes = d.sizes || {};
+  renderOptions();
   $('vtitle').textContent = d.title;
   $('vmeta').textContent = [d.uploader, d.duration_text].filter(Boolean).join(' · ');
   setStatus('Ready. Pick a quality and tap Download.', 'info');
   return d;
 }
 
+function box_init() { renderOptions(); $('chips').value = quality; }
 let infoTimer = null;
 $('url').addEventListener('input', () => {
   clearTimeout(infoTimer);
   const u = $('url').value.trim();
-  if (u.length > 12 && /^https?:\/\//i.test(u)) infoTimer = setTimeout(() => fetchInfo(u), 700);
+  if (u.length > 12 && /^https?:\/\//i.test(u) && !ytId(u)) infoTimer = setTimeout(() => fetchInfo(u), 700);
 });
 
 $('go').addEventListener('click', async () => {
   const url = $('url').value.trim();
   if (!url) { setStatus('Please paste a video link first.', 'error'); return; }
+  if (ytId(url)) { showYt(); return; }
   const start = $('start').value.trim(), end = $('end').value.trim();
   setStatus('<span class="spinner"></span>Preparing your file on the server… keep this page open.', 'info');
   $('go').disabled = true;
   try {
     const r = await fetch('/api/download', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({url, quality, start, end, cookies: getCookies()})});
+      body: JSON.stringify({url, quality, start, end, cookies: ''})});
     if (!r.ok) {
       let msg = 'Download failed.';
       try { msg = (await r.json()).error || msg; } catch (e) {}
@@ -190,21 +201,29 @@ $('go').addEventListener('click', async () => {
   }
 });
 
-// ---- YouTube login (only inside the A.G Saver app) ----
-function getCookies() { try { return (window.AGApp && AGApp.getCookies()) || ''; } catch (e) { return ''; } }
-function renderYt() {
-  const box = $('ytbox');
-  if (!window.AGApp) { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  const on = !!getCookies();
-  $('ytstate').textContent = on ? 'YouTube login: connected on this phone' : 'YouTube login: not connected';
-  $('ytlogin').textContent = on ? 'Reconnect' : 'Connect YouTube';
-  $('ytout').style.display = on ? 'inline-block' : 'none';
+// ---- YouTube links: open the ss-version in ssyoutube (third-party, uses the phone's own connection) ----
+function ytId(u) {
+  let m = u.match(/^https?:\/\/(?:www\.|m\.|music\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)([\w-]{6,})/i);
+  if (m) return m[1];
+  m = u.match(/^https?:\/\/youtu\.be\/([\w-]{6,})/i);
+  return m ? m[1] : null;
 }
-window.agCookiesChanged = renderYt;
-$('ytlogin').addEventListener('click', () => { try { AGApp.loginYouTube(); } catch (e) {} });
-$('ytout').addEventListener('click', () => { try { AGApp.logout(); } catch (e) {} renderYt(); });
-renderYt();
+function ssUrl(u) { const id = ytId(u); return id ? 'https://ssyoutube.com/watch?v=' + encodeURIComponent(id) : null; }
+function openSs() {
+  const u = ssUrl($('url').value.trim());
+  if (!u) return;
+  if (window.AGApp) { location.href = u; } else { window.open(u, '_blank', 'noopener'); }
+}
+function showYt() {
+  const u = $('url').value.trim();
+  const yt = ssUrl(u);
+  $('ytcard').style.display = yt ? 'block' : 'none';
+  $('go').style.display = yt ? 'none' : '';
+  if (yt) $('infoCard').style.display = 'none';
+  return !!yt;
+}
+$('ssbtn').addEventListener('click', openSs);
+$('url').addEventListener('input', showYt);
 
 loadQualities();
 </script>
