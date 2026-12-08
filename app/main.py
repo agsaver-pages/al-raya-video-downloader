@@ -11,18 +11,19 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-app = FastAPI(title="Al Raya Video Downloader")
+app = FastAPI(title="A.G")
 app.mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
 
 DOWNLOAD_DIR = tempfile.mkdtemp(prefix="rayadl-")
 
 QUALITY_PRESETS = [
-    {"id": "best",  "label": "Best quality (MP4)", "format": "bv*+ba/b", "ext": "mp4"},
-    {"id": "1080p", "label": "1080p Full HD",      "format": "bv*[height<=1080]+ba/b[height<=1080]/b", "ext": "mp4"},
-    {"id": "720p",  "label": "720p HD",            "format": "bv*[height<=720]+ba/b[height<=720]/b", "ext": "mp4"},
-    {"id": "480p",  "label": "480p",               "format": "bv*[height<=480]+ba/b[height<=480]/b", "ext": "mp4"},
-    {"id": "360p",  "label": "360p (small)",       "format": "bv*[height<=360]+ba/b[height<=360]/b", "ext": "mp4"},
-    {"id": "audio", "label": "Audio only (MP3)",   "format": "ba/b", "ext": "mp3"},
+    {"id": "1080p", "label": "1080p Full HD", "format": "bv*[height<=1080]+ba/b[height<=1080]/b", "ext": "mp4"},
+    {"id": "720p",  "label": "720p HD",       "format": "bv*[height<=720]+ba/b[height<=720]/b", "ext": "mp4"},
+    {"id": "480p",  "label": "480p",          "format": "bv*[height<=480]+ba/b[height<=480]/b", "ext": "mp4"},
+    {"id": "360p",  "label": "360p",          "format": "bv*[height<=360]+ba/b[height<=360]/b", "ext": "mp4"},
+    {"id": "240p",  "label": "240p",          "format": "bv*[height<=240]+ba/b[height<=240]/b", "ext": "mp4"},
+    {"id": "144p",  "label": "144p (smallest)", "format": "bv*[height<=144]+ba/b[height<=144]/b", "ext": "mp4"},
+    {"id": "audio", "label": "Audio only (MP3)", "format": "ba/b", "ext": "mp3"},
 ]
 PRESET_BY_ID = {p["id"]: p for p in QUALITY_PRESETS}
 
