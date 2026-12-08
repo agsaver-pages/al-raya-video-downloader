@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>A.G</title>
+<title>A.G Saver</title>
 <meta name="theme-color" content="#006B2C">
 <link rel="manifest" href="/static/manifest.json">
 <style>
@@ -20,8 +20,7 @@
   input[type=text], input[type=url] { width:100%; padding:12px 14px; border:none; background:#F3F4F6; border-radius:16px; font-size:15px; color:#1F2937; outline:none; }
   input:focus { box-shadow:0 0 0 2px #17A34A55; }
   .chips { display:flex; flex-wrap:wrap; gap:8px; }
-  .chip { padding:9px 16px; border-radius:999px; background:#E5E7EB; border:none; font-size:14px; font-weight:600; color:#374151; cursor:pointer; transition:all .15s; }
-  .chip.active { background:#006B2C; color:#fff; }
+  .qselect { width:100%; padding:12px 14px; border-radius:10px; border:2px solid #006B2C; background:#fff; font-size:15px; font-weight:600; color:#1F2937; cursor:pointer; }
   .timerow { display:flex; gap:12px; }
   .timerow > div { flex:1; }
   .btn { width:100%; padding:14px; border:none; border-radius:16px; background:#006B2C; color:#fff; font-size:16px; font-weight:700; cursor:pointer; transition:background .15s; }
@@ -49,7 +48,7 @@
       </svg>
     </div>
     <div>
-      <h1>A.G</h1>
+      <h1>A.G Saver</h1>
       <div class="sub">Video Downloader</div>
     </div>
   </div>
@@ -72,7 +71,7 @@
 
   <div class="card">
     <label>Quality</label>
-    <div class="chips" id="chips"></div>
+    <select class="qselect" id="chips"></select>
   </div>
 
   <div class="card">
@@ -114,12 +113,13 @@ async function loadQualities() {
   const box = $('chips');
   box.innerHTML = '';
   qualities.forEach(q => {
-    const b = document.createElement('button');
-    b.className = 'chip' + (q.id === quality ? ' active' : '');
-    b.textContent = q.label;
-    b.onclick = () => { quality = q.id; box.querySelectorAll('.chip').forEach(c => c.classList.remove('active')); b.classList.add('active'); };
-    box.appendChild(b);
+    const o = document.createElement('option');
+    o.value = q.id;
+    o.textContent = q.label;
+    box.appendChild(o);
   });
+  box.value = quality;
+  box.onchange = () => { quality = box.value; };
 }
 
 function setStatus(msg, kind) {
