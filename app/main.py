@@ -191,6 +191,7 @@ def compute_options(ydl, meta):
         n = meta.get("filesize") or meta.get("filesize_approx") or head_size(meta.get("url") or meta.get("webpage_url"))
         if n:
             groups[0][3] = int(n)
+    groups.sort(key=lambda g: -(g[2] or 0))
     options = []
     if len(groups) == 1:
         sig, pr, h, size = groups[0]
@@ -400,7 +401,7 @@ def do_download(url, quality, start, end, cookies):
         rng = [[start_s if start_s is not None else 0,
                 end_s if end_s is not None else float("inf")]]
         opts["download_ranges"] = download_range_func([], rng)
-        opts["force_keyframes_at_cuts"] = True
+        opts["force_keyframes_at_cuts"] = False  # lossless cut (copy), starts at nearest earlier keyframe; re-encoding is too slow on the free CPU
 
     ckpath = write_cookie_file(cookies)
     if ckpath:
@@ -421,7 +422,7 @@ def do_download(url, quality, start, end, cookies):
     filename = files[0]
     path = os.path.join(workdir, filename)
     target_h = PRESET_HEIGHT.get(preset["id"])
-    if target_h and target_h <= 720 and preset["ext"] == "mp4":
+    if ENABLE_SHRINK and target_h and target_h <= 720 and preset["ext"] == "mp4":
         ph = probe_height(path)
         if ph and ph > target_h * 1.05:
             newp = shrink_video(path, target_h)
